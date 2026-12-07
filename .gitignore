@@ -1,0 +1,25 @@
+# macOS / Windows
+.DS_Store
+Thumbs.db
+
+# Editors
+.idea/
+.vscode/
+*.swp
+*~
+
+# Python (the start script uses the stdlib server only)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Node, if a bundler is added later
+node_modules/
+
+# Local env and secrets
+.env
+.env.*
+
+# Logs
+*.log

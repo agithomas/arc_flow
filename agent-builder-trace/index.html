@@ -1,0 +1,1220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agent Builder trace</title>
+<style>
+  :root {
+    --ink: #1c1b22;
+    --muted: #5c5870;
+    --line: #d9d6e8;
+    --purple: #534ab7;
+    --node: #f2f0ff;
+    --end: #bfb6fc;
+    --danger: #b42318;
+    --amber: #8a6100;
+    --amber-bg: #fff8eb;
+    --panel: #ffffff;
+    --bg: #f7f6fb;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+    min-height: 52px;
+  }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  header .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  header .grow { flex: 1; min-width: 0; }
+  .stats { display: flex; gap: 14px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+  .stats b { color: var(--ink); font-weight: 650; }
+  .stat-jump { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  button, .file-btn {
+    font: inherit;
+    font-size: 13px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--ink);
+    border-radius: 6px;
+    padding: 6px 10px;
+    cursor: pointer;
+  }
+  button.primary { background: var(--purple); color: white; border-color: var(--purple); }
+  button:hover { border-color: var(--purple); }
+  .legend { display: flex; gap: 12px; align-items: center; padding: 6px 16px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .swatch { width: 14px; height: 10px; border: 1.5px solid var(--purple); display: inline-block; vertical-align: -1px; margin-right: 4px; }
+  .swatch.agent { background: var(--node); border-radius: 3px; }
+  .swatch.tool { background: white; border-radius: 3px; }
+  .swatch.end { background: var(--end); border-radius: 8px; }
+  .swatch.bad { border-color: var(--danger); background: white; border-radius: 3px; }
+  .swatch.wait { border-color: var(--amber); background: var(--amber-bg); border-style: dashed; border-radius: 3px; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #stage {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background-color: var(--bg);
+    background-image: radial-gradient(var(--line) 1px, transparent 1px);
+    background-size: 18px 18px;
+    cursor: grab;
+  }
+  #stage.drag { cursor: grabbing; }
+  #stage.drop { outline: 2px dashed var(--purple); outline-offset: -8px; }
+  svg { width: 100%; height: 100%; display: block; }
+  .hint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .hint[hidden] { display: none; }
+  .hint .card {
+    pointer-events: auto;
+    position: relative;
+    width: min(440px, calc(100% - 48px));
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px;
+  }
+  .hint .dismiss {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    line-height: 1;
+    font-size: 18px;
+  }
+  .hint h2 { margin: 0 32px 8px 0; font-size: 16px; }
+  .hint p { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+  .zoom {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    display: flex;
+    gap: 6px;
+  }
+  aside {
+    width: 380px;
+    border-left: 1px solid var(--line);
+    overflow: auto;
+    background: var(--panel);
+    padding: 16px;
+  }
+  aside h2 { margin: 0 0 4px; font-size: 15px; font-weight: 650; }
+  .kicker { color: var(--purple); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: lowercase; }
+  .kicker.bad { color: var(--danger); }
+  .kicker.wait { color: var(--amber); }
+  aside .lead { color: var(--muted); font-size: 13px; line-height: 1.4; margin: 8px 0 12px; }
+  aside h3 { margin: 14px 0 6px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  pre {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.45;
+    background: #f4f3f8;
+    border-radius: 6px;
+    padding: 8px 10px;
+    max-height: 240px;
+    overflow: auto;
+  }
+  .nbody { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; box-sizing: border-box; height: 100%; padding: 9px 12px; overflow: hidden; }
+  .nbody .kk {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--purple);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nbody .kk.bad { color: var(--danger); }
+  .nbody .kk.wait { color: var(--amber); }
+  .nbody .nt {
+    margin-top: 3px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nbody .ns { margin-top: 2px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty-side { color: var(--muted); font-size: 13px; line-height: 1.45; }
+  #rail {
+    width: 172px;
+    flex: none;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+    padding: 12px 8px;
+    overflow: auto;
+  }
+  #rail[hidden] { display: none; }
+  .rail-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 2px 8px 8px;
+  }
+  .rail-btn {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    border-radius: 6px;
+    padding: 8px 10px;
+    margin: 0 0 2px;
+  }
+  .rail-btn small {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 400;
+  }
+  .rail-btn.on { background: var(--node); color: var(--purple); font-weight: 600; }
+  .rail-btn.on small { color: var(--purple); }
+  #overview {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    display: flex;
+    justify-content: center;
+    padding: 28px 24px 48px;
+  }
+  #overview[hidden] { display: none; }
+  .chapters { width: min(520px, 100%); display: flex; flex-direction: column; }
+  .seq { display: flex; gap: 12px; align-items: stretch; padding-bottom: 12px; }
+  .seq:last-child { padding-bottom: 0; }
+  .seq-rail { width: 22px; display: flex; flex-direction: column; align-items: center; flex: none; }
+  .seq-num {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1.5px solid var(--purple);
+    background: #fff;
+    color: var(--purple);
+    font-size: 11px;
+    font-weight: 650;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .seq-num.wait { border-color: var(--amber); color: var(--amber); }
+  .seq-line { width: 1px; flex: 1; background: var(--line); margin-top: 4px; }
+  .chapter {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .chapter.run { border-left: 3px solid var(--purple); }
+  .chapter.you, .chapter.wait { border-left: 3px solid var(--amber); }
+  .chapter.on { background: #fff8eb; }
+  .chapter:hover { border-color: var(--purple); }
+  .chapter .ct { font-weight: 600; font-size: 14px; }
+  .chapter .cm { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.4; }
+  .zoom[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="grow">
+    <h1 id="title">Agent Builder trace</h1>
+    <div class="sub" id="subtitle">Open a conversation export to draw the run.</div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <label class="file-btn primary">Open JSON<input id="file" type="file" accept="application/json,.json" hidden /></label>
+</header>
+<main>
+  <nav id="rail" hidden>
+    <div class="rail-label">Runs</div>
+    <div id="rail-items"></div>
+  </nav>
+  <div id="stage">
+    <svg id="svg" role="img" aria-label="Execution flow">
+      <defs>
+        <marker id="arrow" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+          <path d="M0,0 L8,4 L0,8 Z" fill="#534ab7"></path>
+        </marker>
+        <marker id="arrow-wait" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+          <path d="M0,0 L8,4 L0,8 Z" fill="#8a6100"></path>
+        </marker>
+      </defs>
+      <g id="world"></g>
+    </svg>
+    <div class="hint" id="hint">
+      <div class="card">
+        <button type="button" class="dismiss" id="dismiss-hint" aria-label="Dismiss">×</button>
+        <h2>Drop an Agent Builder conversation</h2>
+        <p>Export a chat from Elastic Agent Builder and drop the JSON here. The page draws the run as a LangGraph-style flow: each thought is an agent node, each tool call is a tools node, and a confirmation pause is an interrupt.</p>
+      </div>
+    </div>
+    <div id="overview" hidden></div>
+    <div class="zoom">
+      <button type="button" id="zoom-out" title="Zoom out">−</button>
+      <button type="button" id="zoom-in" title="Zoom in">+</button>
+      <button type="button" id="fit" title="Fit the whole run">Fit</button>
+    </div>
+  </div>
+  <aside id="side">
+    <p class="empty-side">Select a node to see the thought, the tool arguments, and what came back. Arrow keys move along the run.</p>
+  </aside>
+</main>
+<script>
+const stage = document.getElementById("stage");
+const world = document.getElementById("world");
+const hint = document.getElementById("hint");
+const side = document.getElementById("side");
+
+let graph = null;
+let selectedId = null;
+let viewMode = "overview";
+let railFocus = null;
+let scale = 1;
+let tx = 40;
+let ty = 24;
+let layout = null;
+
+function snippet(text, n) {
+  const one = String(text || "").replace(/\s+/g, " ").trim();
+  if (one.length <= n) return one;
+  return one.slice(0, n - 1) + "…";
+}
+
+function toolHeadline(params, toolId, intent) {
+  const id = toolId || "";
+  if (params.skill) return String(params.skill);
+  if (params.attachment_id) return String(params.attachment_id);
+  if (params.pattern) return String(params.pattern);
+  if (params.path) {
+    const parts = String(params.path).split("/").filter(Boolean);
+    return parts[parts.length - 1] || String(params.path);
+  }
+  if (typeof params.yaml === "string") {
+    const name = params.yaml.match(/(?:^|\n)name:\s*["']?([^\s"']+)/);
+    if (name) return name[1];
+  }
+  if (typeof params.query === "string" && params.query) {
+    if (id.indexOf("execute_esql") !== -1) {
+      const from = params.query.match(/FROM\s+(\S+)/);
+      const day = params.query.match(/TO_DATETIME\("([^"]+)"\)/);
+      if (from && day) return from[1] + " · " + day[1].slice(0, 10);
+      if (from) return from[1];
+    }
+    return snippet(params.query, 52);
+  }
+  if (params.index) return String(params.index);
+  return intent ? snippet(intent, 52) : (id || "tool");
+}
+
+function waitSeconds(node) {
+  if (!node.pausedAt || !node.resume || !node.resume.at) return null;
+  const seconds = (new Date(node.resume.at) - new Date(node.pausedAt)) / 1000;
+  if (!Number.isFinite(seconds) || seconds < 0) return null;
+  return seconds;
+}
+
+function waitLabel(node) {
+  const decision = node.resume ? (node.resume.allow ? "allow" : "cancel") : "waiting";
+  const seconds = waitSeconds(node);
+  return seconds == null ? decision : decision + " · " + seconds.toFixed(1) + "s";
+}
+
+function isError(results) {
+  return (results || []).some((result) => result && result.type === "error");
+}
+
+function build(root) {
+  const conv = root.conversation || root;
+  if (!conv || !Array.isArray(conv.events)) {
+    throw new Error("This JSON has no conversation.events array. Export the Agent Builder conversation and try that file.");
+  }
+  const nodes = [];
+  const edges = [];
+  let rank = 0;
+  let run = 0;
+  let lastIds = [];
+  let group = null;
+  let groupParents = [];
+  let siblings = [];
+
+  function add(partial) {
+    const node = { id: "n" + nodes.length, rank, run, ...partial };
+    nodes.push(node);
+    return node;
+  }
+
+  function link(fromIds, toId) {
+    for (const from of fromIds) {
+      edges.push({ id: edges.length + ":" + from + ">" + toId, from, to: toId, dashed: false, label: "" });
+    }
+  }
+
+  const screen = (conv.attachments || []).find((item) => item.type === "screen_context");
+  const start = add({
+    kind: "start",
+    kicker: "__start__",
+    title: "User",
+    subtitle: "",
+    userMessage: "",
+    screen: screen && screen.versions && screen.versions[0] ? screen.versions[0].data : null,
+  });
+  lastIds = [start.id];
+
+  for (const event of conv.events) {
+    const data = event.data || {};
+    if (event.type === "user_message") {
+      const message = data.message || "";
+      if (!start.userMessage) {
+        start.userMessage = message;
+        start.title = snippet(message, 84);
+        start.subtitle = "";
+      } else {
+        rank += 1;
+        const user = add({
+          kind: "start",
+          kicker: "you",
+          title: snippet(message, 84),
+          userMessage: message,
+          subtitle: "",
+        });
+        link(lastIds, user.id);
+        lastIds = [user.id];
+      }
+    } else if (event.type === "execution_started") {
+      run += 1;
+      const said = nodes.find((node) => lastIds.includes(node.id) && node.kind === "start" && node.userMessage);
+      if (said) said.run = run;
+    } else if (event.type === "execution_step") {
+      const step = data.step || {};
+      if (step.type === "reasoning") {
+        group = null;
+        siblings = [];
+        rank += 1;
+        const agent = add({
+          kind: "agent",
+          kicker: "agent",
+          title: snippet(step.reasoning, 96),
+          thought: String(step.reasoning || "").trim(),
+          groupId: step.tool_call_group_id || "",
+        });
+        link(lastIds, agent.id);
+        lastIds = [agent.id];
+      } else if (step.type === "tool_call") {
+        const existing = nodes.find((node) => node.toolCallId && node.toolCallId === step.tool_call_id);
+        if (existing) {
+          existing.results = step.results || [];
+          existing.error = isError(existing.results);
+          existing.resumed = true;
+          lastIds = [existing.id];
+          continue;
+        }
+        const g = step.tool_call_group_id || step.tool_call_id || "tool";
+        if (g !== group) {
+          group = g;
+          groupParents = lastIds.slice();
+          siblings = [];
+          rank += 1;
+        }
+        const params = step.params || {};
+        const tool = add({
+          kind: "tool",
+          kicker: step.tool_id || "tool",
+          title: toolHeadline(params, step.tool_id, step.intent),
+          subtitle: "",
+          intent: step.intent || "",
+          toolId: step.tool_id || "",
+          toolCallId: step.tool_call_id || "",
+          groupId: g,
+          params: params,
+          results: step.results || [],
+          error: false,
+          interrupt: null,
+          resume: null,
+        });
+        tool.error = isError(tool.results);
+        link(groupParents, tool.id);
+        siblings.push(tool.id);
+        lastIds = siblings.slice();
+      }
+    } else if (event.type === "execution_terminated") {
+      const outcome = data.outcome || {};
+      if (outcome.type === "prompt_requested") {
+        const prompts = outcome.prompts || [];
+        let matched = false;
+        for (const prompt of prompts) {
+          const node = nodes.find((item) => item.toolCallId && prompt.id && prompt.id.includes(item.toolCallId));
+          if (node) {
+            node.interrupt = prompt;
+            node.pausedAt = event.created_at;
+            matched = true;
+          }
+        }
+        if (!matched && lastIds.length) {
+          const last = nodes.find((item) => item.id === lastIds[lastIds.length - 1]);
+          if (last) {
+            last.interrupt = { title: "Approval requested", message: "" };
+            last.pausedAt = event.created_at;
+          }
+        }
+      } else if (outcome.type === "responded") {
+        rank += 1;
+        const end = add({
+          kind: "end",
+          kicker: "__end__",
+          title: "responded",
+          subtitle: snippet((outcome.response && outcome.response.message) || "", 80),
+          reply: (outcome.response && outcome.response.message) || "",
+          usage: data.model_usage || null,
+        });
+        link(lastIds, end.id);
+        lastIds = [end.id];
+      }
+    } else if (event.type === "prompt_response") {
+      const responses = data.responses || {};
+      for (const node of nodes) {
+        if (!node.toolCallId || !node.interrupt) continue;
+        const key = Object.keys(responses).find((item) => item.includes(node.toolCallId));
+        if (!key) continue;
+        const value = responses[key] || {};
+        const allow = value.allow === true || (value.response && value.response.allow === true);
+        const typed = data.input && data.input.message ? String(data.input.message) : "";
+        node.resume = { allow, at: event.created_at, typed };
+      }
+    }
+  }
+
+  for (const edge of edges) {
+    const src = nodes.find((node) => node.id === edge.from);
+    if (src && src.interrupt) {
+      edge.dashed = true;
+      edge.label = waitLabel(src);
+    }
+  }
+
+  return { conv, nodes, edges };
+}
+
+function place(nodes) {
+  const NW = 240;
+  const NH = 78;
+  const HGAP = 28;
+  const VGAP = 56;
+  const ranks = new Map();
+  for (const node of nodes) {
+    if (!ranks.has(node.rank)) ranks.set(node.rank, []);
+    ranks.get(node.rank).push(node);
+  }
+  const order = [...ranks.keys()].sort((a, b) => a - b);
+  let maxW = 0;
+  for (const key of order) {
+    const row = ranks.get(key);
+    maxW = Math.max(maxW, row.length * NW + Math.max(0, row.length - 1) * HGAP);
+  }
+  const pos = {};
+  order.forEach((key, index) => {
+    const row = ranks.get(key);
+    const width = row.length * NW + Math.max(0, row.length - 1) * HGAP;
+    const x0 = (maxW - width) / 2;
+    row.forEach((node, column) => {
+      const wide = node.kind === "start" || node.kind === "end";
+      const w = wide ? 200 : NW;
+      const slot = x0 + column * (NW + HGAP);
+      pos[node.id] = { x: slot + (NW - w) / 2, y: index * (NH + VGAP), w, h: NH };
+    });
+  });
+  return { pos, width: maxW, height: order.length * (NH + VGAP) - VGAP };
+}
+
+function applyTransform() {
+  world.setAttribute("transform", "translate(" + tx + " " + ty + ") scale(" + scale + ")");
+}
+
+function fitAll() {
+  if (!layout) return;
+  const pad = 36;
+  const sx = (stage.clientWidth - pad * 2) / Math.max(layout.width, 1);
+  const sy = (stage.clientHeight - pad * 2) / Math.max(layout.height, 1);
+  scale = Math.min(1, sx, sy);
+  tx = (stage.clientWidth - layout.width * scale) / 2;
+  ty = (stage.clientHeight - layout.height * scale) / 2;
+  applyTransform();
+}
+
+function runNumbers() {
+  return [...new Set(graph.nodes.map((node) => node.run).filter((run) => run > 0))].sort((a, b) => a - b);
+}
+
+function executionSpans(conv) {
+  const spans = [];
+  let open = null;
+  for (const event of conv.events || []) {
+    if (event.type === "execution_started") {
+      open = { start: event.created_at, end: null, outcome: "" };
+      spans.push(open);
+    } else if (event.type === "execution_terminated" && open) {
+      open.end = event.created_at;
+      open.outcome = (event.data && event.data.outcome && event.data.outcome.type) || "";
+      open = null;
+    }
+  }
+  return spans;
+}
+
+function spanText(span) {
+  if (!span || !span.start || !span.end) return "";
+  const seconds = (new Date(span.end) - new Date(span.start)) / 1000;
+  if (!Number.isFinite(seconds) || seconds < 0) return "";
+  return (seconds < 10 ? seconds.toFixed(1) : String(Math.round(seconds))) + "s";
+}
+
+function sliceGraph() {
+  if (viewMode === "all") return { nodes: graph.nodes, edges: graph.edges };
+  const run = viewMode;
+  const keep = graph.nodes.filter((node) => {
+    if (run === 1) return node.run <= 1;
+    return node.run === run || (node.interrupt && node.run < run);
+  });
+  const ids = new Set(keep.map((node) => node.id));
+  const edges = graph.edges.filter((edge) => ids.has(edge.from) && ids.has(edge.to));
+  const ranks = [...new Set(keep.map((node) => node.rank))].sort((a, b) => a - b);
+  const remap = new Map(ranks.map((rank, index) => [rank, index]));
+  const nodes = keep.map((node) => Object.assign({}, node, { rank: remap.get(node.rank) }));
+  return { nodes, edges };
+}
+
+function runBlurb(run) {
+  const nodes = graph.nodes.filter((node) => node.run === run);
+  const tools = nodes.filter((node) => node.kind === "tool").length;
+  const errors = nodes.filter((node) => node.error).length;
+  const span = executionSpans(graph.conv)[run - 1];
+  const thought = (nodes.find((node) => node.kind === "agent") || {}).title || "";
+  const bits = [];
+  const timing = spanText(span);
+  if (timing) bits.push(timing);
+  bits.push(tools + (tools === 1 ? " tool" : " tools"));
+  if (errors) bits.push(errors + (errors === 1 ? " error" : " errors"));
+  if (span && span.outcome === "prompt_requested") bits.push("paused for approval");
+  if (span && span.outcome === "responded") bits.push("replied");
+  return { meta: bits.join(" · "), thought };
+}
+
+function choiceLabel(node) {
+  if (!node || !node.interrupt) return "";
+  if (!node.resume) return "Waiting";
+  return node.resume.allow ? (node.interrupt.confirm_text || "Allowed") : (node.interrupt.cancel_text || "Cancelled");
+}
+
+function timeline() {
+  const items = [];
+  for (const run of runNumbers()) {
+    for (const node of graph.nodes) {
+      if (node.kind === "start" && node.userMessage && node.run === run) {
+        items.push({
+          kind: "you",
+          nodeId: node.id,
+          title: "You",
+          meta: snippet(node.userMessage, 72),
+          onClick: () => showHuman(node.id),
+        });
+      }
+    }
+    const blurb = runBlurb(run);
+    items.push({
+      kind: "run",
+      id: run,
+      title: "Run " + run,
+      meta: [blurb.meta, blurb.thought].filter(Boolean).join(" — "),
+      onClick: () => openRun(run),
+    });
+    const pause = graph.nodes.find((node) => node.interrupt && node.run === run);
+    if (pause) {
+      const waited = waitSeconds(pause);
+      items.push({
+        kind: "wait",
+        nodeId: pause.id,
+        title: "You",
+        meta: choiceLabel(pause) + (waited == null ? "" : " · " + waited.toFixed(1) + "s"),
+        onClick: () => showHuman(pause.id),
+      });
+    }
+  }
+  return items;
+}
+
+function showHuman(nodeId) {
+  const node = graph.nodes.find((item) => item.id === nodeId);
+  if (!node) return;
+  railFocus = nodeId;
+  viewMode = "overview";
+  selectedId = nodeId;
+  renderRail();
+  renderPerson(node);
+  draw();
+}
+
+function renderPerson(node) {
+  side.replaceChildren();
+  const kick = document.createElement("div");
+  kick.className = "kicker wait";
+  kick.textContent = "you";
+  const h = document.createElement("h2");
+  h.textContent = "You";
+  side.appendChild(kick);
+  side.appendChild(h);
+  if (node.userMessage) {
+    section(side, "Entered", node.userMessage);
+    return;
+  }
+  const prompt = node.interrupt || {};
+  const typed = node.resume && node.resume.typed ? node.resume.typed : "";
+  section(side, "Entered", choiceLabel(node) || "Still waiting");
+  if (typed) section(side, "Typed", typed);
+  else section(side, "Typed", "Nothing. This was a button click.");
+  if (prompt.message || prompt.title) {
+    section(side, prompt.title || "Question", prompt.message || "");
+  }
+  const waited = waitSeconds(node);
+  if (waited != null) section(side, "Timing", "Answered after " + waited.toFixed(1) + "s");
+}
+
+function renderRail() {
+  const rail = document.getElementById("rail");
+  const items = document.getElementById("rail-items");
+  if (!graph) {
+    rail.hidden = true;
+    return;
+  }
+  rail.hidden = false;
+  items.replaceChildren();
+  const runs = runNumbers();
+  const entries = [
+    { id: "overview", title: "Overview", meta: runs.length + (runs.length === 1 ? " run" : " runs") },
+    { id: "all", title: "All", meta: "Entire trace" },
+  ].concat(timeline());
+  for (const entry of entries) {
+    const button = document.createElement("button");
+    button.type = "button";
+    const selected = entry.nodeId ? railFocus === entry.nodeId : !railFocus && viewMode === entry.id;
+    button.className = "rail-btn" + (selected ? " on" : "");
+    const title = document.createElement("div");
+    title.textContent = entry.title;
+    const meta = document.createElement("small");
+    meta.textContent = entry.kind === "run" ? runBlurb(entry.id).meta : entry.meta;
+    button.append(title, meta);
+    button.addEventListener("click", () => {
+      if (entry.onClick) entry.onClick();
+      else if (entry.id === "overview") showOverview();
+      else if (entry.id === "all") showAll();
+    });
+    items.appendChild(button);
+  }
+}
+
+function renderOverview() {
+  const overview = document.getElementById("overview");
+  overview.replaceChildren();
+  const list = document.createElement("div");
+  list.className = "chapters";
+  const steps = timeline();
+  steps.forEach((step, index) => {
+    list.appendChild(sequenceRow(index + 1, step, index === steps.length - 1));
+  });
+  overview.appendChild(list);
+}
+
+function sequenceRow(number, step, last) {
+  const row = document.createElement("div");
+  row.className = "seq";
+  const rail = document.createElement("div");
+  rail.className = "seq-rail";
+  const marker = document.createElement("div");
+  marker.className = "seq-num" + (step.kind === "wait" ? " wait" : "");
+  marker.textContent = String(number);
+  rail.appendChild(marker);
+  if (!last) {
+    const line = document.createElement("div");
+    line.className = "seq-line";
+    rail.appendChild(line);
+  }
+  const card = chapterButton(step.title, step.meta, step.kind, step.onClick);
+  if (step.nodeId && step.nodeId === railFocus) card.classList.add("on");
+  row.append(rail, card);
+  return row;
+}
+
+function chapterButton(title, meta, kind, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "chapter " + kind;
+  const heading = document.createElement("div");
+  heading.className = "ct";
+  heading.textContent = title;
+  const detail = document.createElement("div");
+  detail.className = "cm";
+  detail.textContent = meta;
+  button.append(heading, detail);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function showOverview() {
+  viewMode = "overview";
+  railFocus = null;
+  renderRail();
+  draw();
+}
+
+function showAll() {
+  viewMode = "all";
+  railFocus = null;
+  renderRail();
+  draw();
+  fitAll();
+}
+
+function openRun(run, focusId) {
+  railFocus = null;
+  viewMode = run;
+  const slice = sliceGraph();
+  const focus = (focusId && slice.nodes.find((node) => node.id === focusId)) || slice.nodes.find((node) => node.interrupt) || slice.nodes[0];
+  if (focus) selectedId = focus.id;
+  renderRail();
+  renderSide(graph.nodes.find((node) => node.id === selectedId));
+  draw();
+  fitAll();
+}
+
+function draw() {
+  world.replaceChildren();
+  const overview = document.getElementById("overview");
+  const svg = document.getElementById("svg");
+  const zoom = document.querySelector(".zoom");
+  if (!graph || viewMode === "overview") {
+    if (svg) svg.style.visibility = graph ? "hidden" : "visible";
+    if (zoom) zoom.hidden = !graph || viewMode === "overview";
+    if (overview) {
+      overview.hidden = !graph || viewMode !== "overview";
+      if (graph && viewMode === "overview") renderOverview();
+    }
+    layout = null;
+    return;
+  }
+  if (svg) svg.style.visibility = "visible";
+  if (zoom) zoom.hidden = false;
+  if (overview) overview.hidden = true;
+  const slice = sliceGraph();
+  layout = place(slice.nodes);
+  const pos = layout.pos;
+
+  for (const edge of slice.edges) {
+    const a = pos[edge.from];
+    const b = pos[edge.to];
+    if (!a || !b) continue;
+    const x1 = a.x + a.w / 2;
+    const y1 = a.y + a.h;
+    const x2 = b.x + b.w / 2;
+    const y2 = b.y;
+    const mid = (y1 + y2) / 2;
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M " + x1 + " " + y1 + " C " + x1 + " " + mid + ", " + x2 + " " + mid + ", " + x2 + " " + y2);
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", edge.dashed ? "#8a6100" : "#534ab7");
+    path.setAttribute("stroke-width", "1.4");
+    if (edge.dashed) path.setAttribute("stroke-dasharray", "5 4");
+    path.setAttribute("marker-end", edge.dashed ? "url(#arrow-wait)" : "url(#arrow)");
+    world.appendChild(path);
+    if (edge.label) {
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", (x1 + x2) / 2 + 8);
+      label.setAttribute("y", mid);
+      label.setAttribute("fill", "#8a6100");
+      label.setAttribute("font-size", "11");
+      label.setAttribute("font-family", "ui-sans-serif, system-ui, sans-serif");
+      label.textContent = edge.label;
+      world.appendChild(label);
+    }
+  }
+
+  for (const node of slice.nodes) {
+    const p = pos[node.id];
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.setAttribute("class", "node");
+    g.setAttribute("transform", "translate(" + p.x + " " + p.y + ")");
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    rect.setAttribute("width", String(p.w));
+    rect.setAttribute("height", String(p.h));
+    rect.setAttribute("rx", node.kind === "start" || node.kind === "end" ? "39" : "10");
+    const waiting = node.interrupt && !node.resume;
+    const fill = node.kind === "end" ? "#bfb6fc" : node.kind === "agent" ? "#f2f0ff" : node.interrupt ? "#fff8eb" : "#ffffff";
+    rect.setAttribute("fill", fill);
+    rect.setAttribute("stroke", node.error ? "#b42318" : node.interrupt ? "#8a6100" : "#534ab7");
+    rect.setAttribute("stroke-width", node.id === selectedId ? "2.6" : "1.4");
+    if (node.interrupt) rect.setAttribute("stroke-dasharray", "5 3");
+    g.appendChild(rect);
+
+    const fo = document.createElementNS("http://www.w3.org/2000/svg", "foreignObject");
+    fo.setAttribute("width", String(p.w));
+    fo.setAttribute("height", String(p.h));
+    const body = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+    body.setAttribute("class", "nbody " + node.kind);
+    const kk = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+    kk.setAttribute("class", "kk" + (node.error ? " bad" : node.interrupt ? " wait" : ""));
+    const marks = [];
+    if (node.error) marks.push("error");
+    if (node.interrupt) marks.push(waiting ? "waiting" : "interrupt");
+    if (node.run) marks.push("run " + node.run);
+    kk.textContent = [node.kicker].concat(marks).join(" · ");
+    const nt = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+    nt.setAttribute("class", "nt");
+    nt.textContent = node.title;
+    body.appendChild(kk);
+    body.appendChild(nt);
+    if (node.kind === "tool" && node.subtitle && node.subtitle !== node.title) {
+      const ns = document.createElementNS("http://www.w3.org/1999/xhtml", "div");
+      ns.setAttribute("class", "ns");
+      ns.textContent = node.subtitle;
+      body.appendChild(ns);
+    }
+    fo.appendChild(body);
+    g.appendChild(fo);
+    g.addEventListener("pointerdown", (event) => event.stopPropagation());
+    g.addEventListener("click", (event) => {
+      event.stopPropagation();
+      select(node.id, false);
+    });
+    world.appendChild(g);
+  }
+  applyTransform();
+}
+
+function summarizeResult(result) {
+  const data = (result && result.data) || {};
+  if (result.type === "error") {
+    return { title: "Error", text: data.message || JSON.stringify(data, null, 2) };
+  }
+  if (data.skill) {
+    const tools = (data.loaded_tools || []).join(", ");
+    return { title: "Skill " + (data.skill.name || data.skill.id || ""), text: tools ? "Tools: " + tools : "Loaded" };
+  }
+  if (Array.isArray(data.datasets) || Array.isArray(data.indices)) {
+    const lines = [];
+    for (const dataset of data.datasets || []) {
+      lines.push(dataset.name + (dataset.resource ? "\n  " + dataset.resource : ""));
+    }
+    if ((data.indices || []).length) lines.push("indices: " + data.indices.length);
+    if (!(data.datasets || []).length && !(data.indices || []).length) lines.push("No indices or datasets");
+    return { title: "Catalog", text: lines.join("\n") };
+  }
+  if (Array.isArray(data.columns) && Array.isArray(data.values)) {
+    const cols = data.columns.map((column) => column.name + ":" + column.type).join(", ");
+    return { title: data.values.length + " row(s)", text: cols + "\n\n" + JSON.stringify(data.values.slice(0, 2), null, 2) };
+  }
+  if (data.chart_type || data.attachment_id) {
+    const range = data.time_range ? data.time_range.from + " → " + data.time_range.to : "";
+    return {
+      title: (data.renderer || "visualization") + " " + (data.chart_type || ""),
+      text: [data.attachment_id, range, data.esql].filter(Boolean).join("\n\n"),
+    };
+  }
+  if (data.execution) {
+    const execution = data.execution;
+    const output = execution.output ? JSON.stringify(execution.output, null, 2) : "";
+    return { title: "Workflow " + (execution.status || ""), text: (execution.workflow_name || "") + "\n" + output };
+  }
+  if (typeof data.content === "string") {
+    return { title: "File", text: data.content.length + " characters\n\n" + data.content.slice(0, 700) };
+  }
+  if (typeof data.data === "string") return { title: "Attachment", text: data.data };
+  if (data.esql && !data.values) return { title: "Query", text: data.esql };
+  return { title: result.type || "Result", text: JSON.stringify(data, null, 2).slice(0, 1800) };
+}
+
+function section(parent, label, text) {
+  const h = document.createElement("h3");
+  h.textContent = label;
+  const pre = document.createElement("pre");
+  pre.textContent = text || "";
+  parent.appendChild(h);
+  parent.appendChild(pre);
+}
+
+function renderSide(node) {
+  side.replaceChildren();
+  if (!node) {
+    const p = document.createElement("p");
+    p.className = "empty-side";
+    p.textContent = "Select a node to see the thought, the tool arguments, and what came back.";
+    side.appendChild(p);
+    return;
+  }
+  const kick = document.createElement("div");
+  kick.className = "kicker" + (node.error ? " bad" : node.interrupt ? " wait" : "");
+  kick.textContent = node.kind === "tool" ? node.toolId || node.kicker : node.kicker;
+  const h = document.createElement("h2");
+  h.textContent = node.kind === "tool" && node.interrupt ? "You" : node.kind === "tool" ? node.title : node.kind === "start" ? "You" : node.kind === "end" ? "Reply" : "Agent";
+  side.appendChild(kick);
+  side.appendChild(h);
+  if (node.kind === "start") {
+    section(side, "Entered", node.userMessage || node.title);
+    if (node.screen) {
+      const screen = node.screen;
+      const text = typeof screen === "string" ? screen : ["App: " + (screen.app || ""), "URL: " + (screen.url || ""), screen.time_range ? "Time range: " + screen.time_range.from + " → " + screen.time_range.to : ""].filter(Boolean).join("\n");
+      section(side, "Screen context", text);
+    }
+  } else if (node.kind === "agent") {
+    section(side, "Thought", node.thought || node.title);
+  } else if (node.kind === "tool") {
+    if (node.interrupt) {
+      const prompt = node.interrupt;
+      const waited = waitSeconds(node);
+      const typed = node.resume && node.resume.typed ? node.resume.typed : "";
+      section(side, "Entered", [choiceLabel(node), typed].filter(Boolean).join("\n\n") || "Still waiting");
+      section(side, prompt.title || "Question", [prompt.message || "", waited == null ? "" : "Answered after " + waited.toFixed(1) + "s"].filter(Boolean).join("\n\n"));
+    }
+    if (node.intent) {
+      const lead = document.createElement("p");
+      lead.className = "lead";
+      lead.textContent = node.intent;
+      side.appendChild(lead);
+    }
+    const params = node.params || {};
+    const pretty = Object.entries(params).map(([key, value]) => key + ":\n" + (typeof value === "string" ? value : JSON.stringify(value, null, 2))).join("\n\n");
+    section(side, "Arguments", pretty || "(none)");
+    const results = node.results || [];
+    if (!results.length && node.interrupt) {
+      section(side, "Result", "No result yet. The run stopped before this tool finished.");
+    }
+    results.forEach((result, index) => {
+      const summary = summarizeResult(result);
+      section(side, results.length > 1 ? summary.title + " (" + (index + 1) + ")" : summary.title, summary.text);
+    });
+  } else if (node.kind === "end") {
+    section(side, "Message", node.reply || "");
+    if (node.usage) {
+      const usage = node.usage;
+      section(side, "This run", [usage.model, (usage.llm_calls || 0) + " LLM calls", (usage.input_tokens || 0) + " input tokens", (usage.output_tokens || 0) + " output tokens"].filter(Boolean).join("\n"));
+    }
+  }
+}
+
+function select(id, pan) {
+  railFocus = null;
+  selectedId = id;
+  const node = graph && graph.nodes.find((item) => item.id === id);
+  renderSide(node);
+  draw();
+  if (pan && layout && node) {
+    const p = layout.pos[id];
+    tx = stage.clientWidth / 2 - (p.x + p.w / 2) * scale;
+    ty = stage.clientHeight / 2 - (p.y + p.h / 2) * scale;
+    applyTransform();
+  }
+}
+
+function showStats(conv, nodes) {
+  const terms = (conv.events || []).filter((event) => event.type === "execution_terminated");
+  let input = 0;
+  let output = 0;
+  let calls = 0;
+  for (const event of terms) {
+    const usage = (event.data && event.data.model_usage) || {};
+    input += usage.input_tokens || 0;
+    output += usage.output_tokens || 0;
+    calls += usage.llm_calls || 0;
+  }
+  const runs = (conv.events || []).filter((event) => event.type === "execution_started").length;
+  const tools = nodes.filter((node) => node.kind === "tool").length;
+  const errors = nodes.filter((node) => node.error).length;
+  const interrupts = nodes.filter((node) => node.interrupt).length;
+  const user = (conv.events || []).find((event) => event.type === "user_message");
+  const last = terms[terms.length - 1];
+  let duration = "";
+  if (user && last) {
+    const ms = new Date(last.created_at) - new Date(user.created_at);
+    if (Number.isFinite(ms) && ms >= 0) duration = (ms / 1000).toFixed(1) + "s";
+  }
+  const bits = [
+    duration && ["Ask to reply", duration],
+    ["Runs", String(runs)],
+    ["Tool nodes", String(tools)],
+    ["Interrupts", String(interrupts)],
+    ["Errors", String(errors)],
+    calls ? ["LLM calls", String(calls)] : null,
+    input ? ["Input tokens", input.toLocaleString()] : null,
+    output ? ["Output tokens", output.toLocaleString()] : null,
+  ].filter(Boolean);
+  const stats = document.getElementById("stats");
+  stats.replaceChildren();
+  for (const [label, value] of bits) {
+    const span = document.createElement("span");
+    const b = document.createElement("b");
+    b.textContent = value;
+    span.append(b, " " + label);
+    const jumpKind = label === "Errors" ? "error" : label === "Interrupts" ? "interrupt" : "";
+    if (jumpKind && Number(value) > 0) {
+      span.className = "stat-jump";
+      span.title = jumpKind === "error" ? "Show the failed step" : "Show the approval pause";
+      span.addEventListener("click", () => jumpTo(jumpKind));
+    }
+    stats.appendChild(span);
+  }
+  document.getElementById("title").textContent = conv.title || "Agent Builder trace";
+  const agent = conv.agent_id || "agent";
+  document.getElementById("subtitle").textContent = agent + " · " + (conv.status || "conversation") + " · event order, not per-step durations";
+}
+
+function loadConversation(root) {
+  graph = build(root);
+  jumpCursor = { error: 0, interrupt: 0 };
+  hint.hidden = true;
+  selectedId = (graph.nodes.find((node) => node.interrupt) || graph.nodes[0]).id;
+  const runs = runNumbers();
+  viewMode = runs.length > 1 ? "overview" : (runs[0] || "overview");
+  showStats(graph.conv, graph.nodes);
+  renderRail();
+  if (viewMode === "overview") {
+    draw();
+    renderSide(graph.nodes.find((node) => node.id === selectedId));
+  } else {
+    openRun(viewMode, selectedId);
+  }
+}
+
+let jumpCursor = { error: 0, interrupt: 0 };
+
+function jumpTo(kind) {
+  if (!graph) return;
+  const matches = graph.nodes.filter((node) => (kind === "error" ? node.error : node.interrupt));
+  if (!matches.length) return;
+  const node = matches[jumpCursor[kind] % matches.length];
+  jumpCursor[kind] += 1;
+  openRun(node.run > 0 ? node.run : 1, node.id);
+}
+
+function readJsonFile(file) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      loadConversation(JSON.parse(String(reader.result)));
+    } catch (error) {
+      alert(error.message || String(error));
+    }
+  };
+  reader.readAsText(file);
+}
+
+document.getElementById("file").addEventListener("change", (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (file) readJsonFile(file);
+});
+
+document.getElementById("dismiss-hint").addEventListener("click", () => {
+  hint.hidden = true;
+});
+
+stage.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  stage.classList.add("drop");
+});
+stage.addEventListener("dragleave", () => stage.classList.remove("drop"));
+stage.addEventListener("drop", (event) => {
+  event.preventDefault();
+  stage.classList.remove("drop");
+  const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+  if (file) readJsonFile(file);
+});
+
+function zoomAt(clientX, clientY, nextScale) {
+  const rect = stage.getBoundingClientRect();
+  const px = clientX - rect.left;
+  const py = clientY - rect.top;
+  const next = Math.min(2.5, Math.max(0.2, nextScale));
+  const ratio = next / scale;
+  tx = px - (px - tx) * ratio;
+  ty = py - (py - ty) * ratio;
+  scale = next;
+  applyTransform();
+}
+
+function zoomFromCenter(factor) {
+  const rect = stage.getBoundingClientRect();
+  zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, scale * factor);
+}
+
+document.getElementById("zoom-in").addEventListener("click", () => zoomFromCenter(1.15));
+document.getElementById("zoom-out").addEventListener("click", () => zoomFromCenter(1 / 1.15));
+document.getElementById("fit").addEventListener("click", fitAll);
+
+let drag = null;
+stage.addEventListener("pointerdown", (event) => {
+  if (event.target.closest && event.target.closest("button")) return;
+  drag = { x: event.clientX, y: event.clientY, tx, ty };
+  stage.classList.add("drag");
+  stage.setPointerCapture(event.pointerId);
+});
+stage.addEventListener("pointermove", (event) => {
+  if (!drag) return;
+  tx = drag.tx + (event.clientX - drag.x);
+  ty = drag.ty + (event.clientY - drag.y);
+  applyTransform();
+});
+stage.addEventListener("pointerup", () => {
+  drag = null;
+  stage.classList.remove("drag");
+});
+stage.addEventListener("wheel", (event) => {
+  if (!graph || viewMode === "overview") return;
+  event.preventDefault();
+  if (event.ctrlKey || event.metaKey) {
+    const factor = event.deltaY < 0 ? 1.08 : 0.92;
+    zoomAt(event.clientX, event.clientY, scale * factor);
+    return;
+  }
+  tx -= event.deltaX;
+  ty -= event.deltaY;
+  applyTransform();
+}, { passive: false });
+
+window.addEventListener("keydown", (event) => {
+  if (!graph || event.altKey || event.metaKey || event.ctrlKey) return;
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+  const visible = viewMode === "overview" ? [] : sliceGraph().nodes;
+  const index = visible.findIndex((node) => node.id === selectedId);
+  const next = visible[index + (event.key === "ArrowDown" ? 1 : -1)];
+  if (!next) return;
+  event.preventDefault();
+  select(next.id, true);
+});
+
+window.loadConversation = loadConversation;
+</script>
+</body>
+</html>
